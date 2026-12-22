@@ -55,7 +55,7 @@ from backend.datapipe.schemas import (
 )
 from backend.datapipe.time_utils import previous_trading_day, session_date_et
 from data_sources._base import BarSize, HistoryWindow
-from data_sources.polygon import PolygonHistoricalSource, PolygonSource
+from data_sources.polygon.history_source import PolygonHistoricalSource, PolygonSource
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +141,7 @@ async def _bulk_backfill_daily_grouped(
         nonlocal done
         async with sem:
             try:
-                results = await src.fetch_grouped_day(day)
+                results = await src.fetch_price_data(day)
             except Exception:
                 counters["errors"] += 1
                 logger.exception("grouped-daily fetch failed for %s", day)

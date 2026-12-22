@@ -25,7 +25,7 @@ should go through the async singletons plumbed via ``app.state`` here.
 from __future__ import annotations
 
 import asyncpg
-from data_sources.polygon import (
+from data_sources.polygon.history_source import (
     PolygonSource,
     connect as polygon_connect,
     disconnect as polygon_disconnect,

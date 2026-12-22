@@ -4,7 +4,7 @@ Async DB reads used by the live enrichment path.
 Kept separate from writers.py so the read/write contracts are easy to
 audit. Reads here are:
 
-  * monitored symbol map    -- symbol -> symbolid, used to translate WS
+  * active symbol map    -- symbol -> symbolid, used to translate WS
                                messages into CandleRow without a per-message
                                DB round trip.
   * latest ATR per symbol   -- from the ``daily`` table; feeds RelATR.
@@ -33,7 +33,7 @@ async def load_active_symbol_map(pool: asyncpg.Pool) -> MonitoredSymbols:
     """
     async with pool.acquire() as conn:
         rows = await conn.fetch(
-            "SELECT symbol, symbolid FROM monitored_symbols WHERE active = true;"
+            "SELECT symbol, symbolid FROM active_symbols;"
         )
     return {r["symbol"]: r["symbolid"] for r in rows}
 
@@ -183,7 +183,7 @@ async def load_livestream_bars_for_symbol(
                    l.volume,
                    l.vwap, l.ema9, l.rvol, l.relatr, l.day_atr_ext
               FROM livestream l
-              JOIN monitored_symbols ms USING (symbolid)
+              JOIN active_symbols ms USING (symbolid)
              WHERE ms.symbol = $1
              ORDER BY l.ts ASC;
             """,
@@ -285,7 +285,7 @@ async def load_latest_livestream_per_symbol(
                 SELECT DISTINCT ON (l.symbolid)
                        ms.symbol,
                        ms.exchange,
-                       -- SIC classification joins from monitored_symbols
+                       -- SIC classification joins from active_symbols
                        -- (Polygon /v3/reference/tickers). NULL for tickers
                        -- Polygon doesn't classify -- the frontend renders
                        -- an em-dash for those cells.
@@ -300,7 +300,7 @@ async def load_latest_livestream_per_symbol(
                        l.day_atr_ext,
                        l.volume
                   FROM livestream l
-                  JOIN monitored_symbols ms USING (symbolid)
+                  JOIN active_symbols ms USING (symbolid)
                  ORDER BY l.symbolid, l.ts DESC
             ),
             cum_vol AS (
@@ -379,7 +379,7 @@ async def load_latest_livestream_per_symbol(
         out.append({
             "symbol": r["symbol"],
             "exchange": r["exchange"],
-            # SIC industry description from monitored_symbols. NULL for
+            # SIC industry description from active_symbols. NULL for
             # tickers Polygon didn't classify -- rendered as an em-dash.
             "sic_description": r["sic_description"],
             "ts": r["ts"].isoformat(),
@@ -465,7 +465,7 @@ async def load_livestream_bars_for_symbol_today(
                    l.vwap, l.ema9, l.rvol, l.relatr, l.day_atr_ext,
                    ms.symbol
               FROM livestream l
-              JOIN monitored_symbols ms USING (symbolid)
+              JOIN active_symbols ms USING (symbolid)
              WHERE l.symbolid = $1
                AND (l.ts AT TIME ZONE 'America/New_York')::date = $2
              ORDER BY l.ts ASC;

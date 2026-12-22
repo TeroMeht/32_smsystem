@@ -2,36 +2,11 @@
 -- Database: 32_smsystem
 -- Stock monitoring system — 1-min bars, cumulative RVOL
 --
--- Data source: Massive/Polygon WS /stocks/AM (1-min aggregates) for live
--- and REST /v2/aggs/.../range/1/minute/... for historian backfill.
--- All indicator baselines (VWAP, EMA9, RVOL, RelATR) are computed on the
--- 1-min cadence; the DB schema is deliberately timespan-agnostic (just OHLCV
--- rows keyed by ts).
--- =========================================================
-
--- 1. monitored_symbols
---    sic_code / sic_description come from Polygon /v3/reference/tickers
---    (the same call that returns market_cap in the universe filter). They
---    may be NULL -- Polygon doesn't classify every ticker (foreign issuers,
---    some ADRs). SIC is the only universal classification Polygon exposes;
---    there is no GICS sector/industry on the reference endpoint.
-CREATE TABLE monitored_symbols (
-    symbolid        serial      PRIMARY KEY,
-    symbol          text        NOT NULL UNIQUE,
-    exchange        text,                              -- 'NASDAQ' / 'NYSE' / ... (TradingView prefix)
-    market_cap      bigint,
-    adv_dollar      bigint,
-    sic_code        text,                              -- e.g. '7372' (kept as text to preserve leading zeros)
-    sic_description text,                              -- e.g. 'Services-Prepackaged Software'
-    last_refresh    timestamptz,
-    active          boolean     NOT NULL DEFAULT true,
-    added           timestamptz NOT NULL DEFAULT now()
-);
 
 
 -- 2. livestream (today only, ephemeral)
 CREATE UNLOGGED TABLE livestream (
-    symbolid    integer      NOT NULL REFERENCES monitored_symbols(symbolid),
+    symbolid    integer      NOT NULL REFERENCES active_symbols(symbolid),
     ts          timestamptz  NOT NULL,
     open        numeric(12,4),
     high        numeric(12,4),
@@ -51,7 +26,7 @@ CREATE UNLOGGED TABLE livestream (
 --    Retention is 8 calendar days so the RVOL baseline can always find
 --    at least 5 trading sessions on disk (survives weekends + one holiday).
 CREATE TABLE intraday_bars (
-    symbolid  integer      NOT NULL REFERENCES monitored_symbols(symbolid),
+    symbolid  integer      NOT NULL REFERENCES active_symbols(symbolid),
     ts        timestamptz  NOT NULL,
     open      numeric(12,4),
     high      numeric(12,4),
@@ -70,7 +45,7 @@ CREATE TABLE intraday_bars_20260807 PARTITION OF intraday_bars
 -- Raw-only: exactly what Polygon returned. Calculated fields (ATR, etc.)
 -- live in daily_indicators so the incoming/calculated boundary is explicit.
 CREATE TABLE daily (
-    symbolid  integer       NOT NULL REFERENCES monitored_symbols(symbolid),
+    symbolid  integer       NOT NULL REFERENCES active_symbols(symbolid),
     date      date          NOT NULL,
     open      numeric(12,4),
     high      numeric(12,4),
@@ -92,7 +67,7 @@ CREATE TABLE daily_20260807 PARTITION OF daily
 -- history on disk, which is why ``DAILY_BACKFILL_DAYS`` sits at ~280 calendar
 -- days (~200 trading days plus a weekend/holiday buffer).
 CREATE TABLE daily_indicators (
-    symbolid  integer      NOT NULL REFERENCES monitored_symbols(symbolid),
+    symbolid  integer      NOT NULL REFERENCES active_symbols(symbolid),
     date      date         NOT NULL,
     atr       numeric(12,4),
     sma200    numeric(12,4),
@@ -116,7 +91,7 @@ CREATE TABLE daily_indicators_20260807 PARTITION OF daily_indicators
 -- way a missing slot contributes 0 but the running sum never drops back
 -- to zero, so RVOL stays defined for the rest of the session.
 CREATE TABLE rvol_baseline (
-    symbolid     integer       NOT NULL REFERENCES monitored_symbols(symbolid),
+    symbolid     integer       NOT NULL REFERENCES active_symbols(symbolid),
     -- ``timetz`` stamps the Helsinki UTC offset alongside the time so it's
     -- unambiguous at a glance (04:00:00+03, 09:30:00+03, ...). Rebuild
     -- runs daily -- the offset always reflects "now" (+03 in EEST, +02
@@ -169,6 +144,4 @@ CREATE INDEX IF NOT EXISTS idx_daily_symbolid_date_desc
 CREATE INDEX IF NOT EXISTS idx_daily_indicators_symbolid_date_desc
     ON daily_indicators (symbolid, date DESC);
 
--- monitored_symbols lookups by SIC code (grouping / filtering active tickers by sector)
-CREATE INDEX IF NOT EXISTS idx_monitored_symbols_sic_code
-    ON monitored_symbols (sic_code) WHERE active;
+
